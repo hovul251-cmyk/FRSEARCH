@@ -176,7 +176,6 @@
     .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; padding: 4px 9px; border-radius: 99px; }
     .pill.online { background: linear-gradient(135deg, rgba(52,211,153,.22), rgba(61,214,245,.12)); color: #7cf0c4; }
     .pill.boost { background: linear-gradient(135deg, rgba(251,191,36,.24), rgba(255,138,91,.14)); color: #ffd37a; }
-    .pill.verified { background: linear-gradient(135deg, rgba(91,140,255,.24), rgba(61,214,245,.14)); color: #a9d6ff; }
     .pill.badge { background: rgba(255,255,255,.06); color: var(--text-2); border: 1px solid var(--border); }
     .card-about { color: var(--text-2); font-size: 13.5px; line-height: 1.45; margin-top: 10px; display: -webkit-box; -webkit-line-clamp: 2;
       -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
@@ -604,7 +603,6 @@
       <div id="preview"></div>
 
       <div class="section-title">Настройки</div>
-      <div class="panel" id="rank-panel"></div>
       <div class="panel" id="notify-panel"></div>
       <div class="panel" id="ref-panel"></div>
       <div class="panel" id="blocked-panel"></div>
@@ -706,7 +704,6 @@
       unread: 0, tgLinked: null, refCount: 0, pendingMatch: null,
       form: { gender: null, category: 'Игры', platform: 'PC', days: [], times: [] },
       voice: { recorder: null, chunks: [], blob: null, url: null, timer: null, started: 0 },
-      rankSource: 'faceit',
     };
 
     // =====================================================================
@@ -927,10 +924,6 @@
         const { data, error } = await state.sb.functions.invoke('tg-auth', { body: { initData: tg?.initData || '' } });
         if (error) throw new Error(await fnErrorText(error)); return data;
       },
-      async verifyRank(source, handle) {
-        const { data, error } = await state.sb.functions.invoke('verify-rank', { body: { source, handle } });
-        if (error) throw new Error(await fnErrorText(error)); return data;
-      },
       async applyReferral(code) { const { data, error } = await state.sb.rpc('apply_referral', { p_code: code }); if (error) throw error; return !!data; },
       async refCount() {
         const { count, error } = await state.sb.from('referrals').select('referred_id', { count: 'exact', head: true }).eq('referrer_id', state.uid);
@@ -1112,7 +1105,6 @@
       const status = [
         online ? `<span class="pill online">● Играет · ещё ${esc(timeLeft(p.playing_until))}</span>` : '',
         boosted && !preview ? `<span class="pill boost">${I.bolt}В топе</span>` : '',
-        p.verified_rank ? `<span class="pill verified">${I.check}${esc(p.verified_rank)}</span>` : '',
         ...badges(p).slice(0, 2).map((b) => `<span class="pill badge">${esc(b)}</span>`),
       ].filter(Boolean).join('');
       const sch = schedule(p);
@@ -1120,7 +1112,7 @@
         `<span class="tag cat ${catClass(p.category)}">${esc(p.category)}</span>`,
         p.gender ? `<span class="tag">${esc(p.gender)}</span>` : '',
         `<span class="tag">${I.padSm}${esc(p.platform || 'PC')}</span>`,
-        p.rank && !p.verified_rank ? `<span class="tag">${esc(p.rank)}</span>` : '',
+        p.rank ? `<span class="tag">${esc(p.rank)}</span>` : '',
         sch ? `<span class="tag">${I.clock}${esc(sch)}</span>` : '',
       ].join('');
       const voice = p.voice_path ? `<button type="button" class="icon-btn sm" data-action="voice" data-path="${esc(p.voice_path)}" aria-label="Голосовое приветствие">${I.play}</button>` : '';
@@ -1171,7 +1163,7 @@
       if (f.online) list = list.filter(isOnline);
       if (f.time && me) list = list.filter((p) => p.id === me.id || sameTime(p));
       if (f.game && me) list = list.filter((p) => norm(p.game) === norm(me.game));
-      if (q) list = list.filter((p) => [p.name, p.game, p.about, p.platform, p.rank, p.verified_rank].some((v) => String(v || '').toLowerCase().includes(q)));
+      if (q) list = list.filter((p) => [p.name, p.game, p.about, p.platform, p.rank].some((v) => String(v || '').toLowerCase().includes(q)));
       const score = new Map(list.map((p) => [p.id, compat(p) ?? -1]));
       list.sort((a, b) => {
         const ba = isBoosted(a) ? 1 : 0, bb = isBoosted(b) ? 1 : 0; if (ba !== bb) return bb - ba;
@@ -1260,7 +1252,7 @@
     }
     function swipeCard(p, behind) {
       const c = compat(p), rep = repInfo(p), online = isOnline(p);
-      const status = [online ? '<span class="pill online">● Играет сейчас</span>' : '', p.verified_rank ? `<span class="pill verified">${I.check}${esc(p.verified_rank)}</span>` : '',
+      const status = [online ? '<span class="pill online">● Играет сейчас</span>' : '',
         ...badges(p).slice(0, 2).map((b) => `<span class="pill badge">${esc(b)}</span>`)].join('');
       return `
         <div class="swipe-card ${catClass(p.category)}${behind ? ' behind' : ''}" data-id="${esc(p.id)}">
@@ -1268,7 +1260,7 @@
           <div class="swipe-top">
             ${avatar(p.name, p.id, 'xl', online)}
             <div class="card-name"><span>${esc(p.name)}</span>${p.age ? `<span class="age">· ${esc(p.age)}</span>` : ''}</div>
-            <div class="card-game">${esc(p.game)}${p.rank && !p.verified_rank ? ' · ' + esc(p.rank) : ''}</div>
+            <div class="card-game">${esc(p.game)}${p.rank ? ' · ' + esc(p.rank) : ''}</div>
           </div>
           <div class="swipe-body">
             ${status ? `<div class="status-row">${status}</div>` : ''}
@@ -1380,7 +1372,6 @@
       const tags = topTags(p, 4).map(([t, n]) => `<span class="tag">${esc(t)} · ${n}</span>`).join('');
       const status = [online ? `<span class="pill online">● Играет · ещё ${esc(timeLeft(p.playing_until))}</span>` : '',
         isBoosted(p) ? `<span class="pill boost">${I.bolt}В топе</span>` : '',
-        p.verified_rank ? `<span class="pill verified">${I.check}${esc(p.verified_rank)} · ${esc(p.verified_source)}</span>` : '',
         ...badges(p).map((b) => `<span class="pill badge">${esc(b)}</span>`)].join('');
       openSheet(`
         <div class="pv-head">
@@ -1873,7 +1864,7 @@
       box.innerHTML = `
         <div class="me-card">${avatar(p.name, p.id, 'lg', isOnline(p))}
           <div class="card-main"><div class="card-name"><span>${esc(p.name)}</span>${p.age ? `<span class="age">· ${esc(p.age)}</span>` : ''}</div>
-          <div class="card-game">${esc(p.game)}${p.verified_rank ? ' · ' + esc(p.verified_rank) : ''}</div>
+          <div class="card-game">${esc(p.game)}</div>
           ${b.length ? `<div class="status-row" style="margin-top:8px">${b.map((x) => `<span class="pill badge">${esc(x)}</span>`).join('')}</div>` : ''}</div></div>
         <div class="stats">
           <div class="stat"><b>${rep.total ? rep.pct + '%' : '—'}</b><span>положительных</span></div>
@@ -1883,7 +1874,7 @@
     }
 
     function renderProfileTab() {
-      fillForm(); renderMeSummary(); renderVoice(); renderRank(); renderNotify(); renderRef(); renderBlocked();
+      fillForm(); renderMeSummary(); renderVoice(); renderNotify(); renderRef(); renderBlocked();
     }
 
     $('#profile-form').addEventListener('submit', async (e) => {
@@ -1991,29 +1982,6 @@
       const old = state.me?.voice_path;
       try { state.me = await api.updateMe({ voice_path: null }); api.removeVoice(old).catch(() => {}); renderVoice(); updatePreview(); toast('Удалено', 'ok'); }
       catch (e) { handleError(e); }
-    }
-
-    // ----- Подтверждение ранга -----
-    function renderRank() {
-      const p = state.me, src = state.rankSource;
-      $('#rank-panel').innerHTML = `
-        <div class="panel-title"><span class="ic">${I.shield}</span>Подтверждённый ранг</div>
-        <p class="panel-sub">Ранг подтянется из FACEIT (CS2) или OpenDota (Dota 2) и получит галочку. Обычный ранг из анкеты — это просто слова игрока.</p>
-        ${p?.verified_rank ? `<div class="status-box good">${I.check}${esc(p.verified_rank)} · ${esc(p.verified_source)} · ${esc(timeAgo(p.verified_at))}</div>` : ''}
-        <div class="seg" id="rank-src" style="margin-bottom:10px">${[['faceit', 'FACEIT · CS2'], ['opendota', 'OpenDota · Dota 2']].map(([k, t]) => `<button type="button" class="chip${src === k ? ' active' : ''}" data-src="${k}">${t}</button>`).join('')}</div>
-        <div class="row"><input id="rank-handle" maxlength="64" placeholder="${src === 'faceit' ? 'Никнейм на FACEIT' : 'Friend ID или Steam ID'}" autocomplete="off">
-          <button type="button" class="btn" data-action="rank-verify" ${p ? '' : 'disabled'}>Проверить</button></div>
-        <p class="hint">${src === 'opendota' ? 'Friend ID есть в Dota 2 → Друзья → «Добавить друга». Профиль должен быть открыт («Общедоступная история матчей»).' : 'Никнейм как на faceit.com. Проверка займёт пару секунд.'}${p ? '' : ' Сначала сохраните анкету.'}</p>`;
-      $('#rank-src').addEventListener('click', (e) => { const b = e.target.closest('[data-src]'); if (!b) return; state.rankSource = b.dataset.src; haptic('select'); renderRank(); });
-    }
-    async function verifyRank(btn) {
-      const handle = $('#rank-handle').value.trim(); if (!handle) { toast('Укажите никнейм или ID', 'err'); return; }
-      btn.disabled = true; btn.textContent = '…';
-      try {
-        const r = await api.verifyRank(state.rankSource, handle);
-        state.me = await api.myProfile(); remember([state.me]);
-        haptic('success'); toast(`Ранг подтверждён: ${r.rank}`, 'ok'); renderRank(); renderMeSummary(); updatePreview();
-      } catch (e) { haptic('error'); toast(errText(e), 'err'); btn.disabled = false; btn.textContent = 'Проверить'; }
     }
 
     // ----- Уведомления -----
@@ -2125,7 +2093,6 @@
         case 'rec-cancel': recCancel(); break;
         case 'rec-save': recSave(); break;
         case 'rec-delete': recDelete(); break;
-        case 'rank-verify': verifyRank(el); break;
         case 'tg-link': linkTelegram(el); break;
         case 'open-bot': openBot(); break;
         case 'ref-copy': navigator.clipboard?.writeText(refLink()).then(() => toast('Ссылка скопирована', 'ok'), () => toast('Не удалось скопировать', 'err')); break;
